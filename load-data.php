@@ -1,39 +1,52 @@
 <?php
-include 'config.php'; // Include your database connection
+$DV_JSON = true; // config.php errors are returned as JSON
+include 'config.php';
 
-// Get parameters from the AJAX request
-$page = isset($_GET['page']) ? $_GET['page'] : 1;
-$limit = isset($_GET['limit']) ? $_GET['limit'] : 10;
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+
+// Validate user input: never interpolate raw request values into SQL.
+$limit = filter_var($_GET['limit'] ?? 25, FILTER_VALIDATE_INT, ['options' => ['default' => 25]]);
+$limit = max(1, min(500, $limit));
+$page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['default' => 1]]);
+$page = max(1, $page);
+
+// Optional filter: only rows written by one writer (pod).
+$writerId = (isset($_GET['writer_id']) && is_string($_GET['writer_id'])) ? $_GET['writer_id'] : '';
+$where = $writerId === '' ? '' : " WHERE writer_id = '" . $db->real_escape_string($writerId) . "'";
+
+$resultTotal = $db->query('SELECT COUNT(*) FROM `' . DB_TABLE . '`' . $where);
+if (!$resultTotal) {
+    dv_fail('Query failed: ' . $db->error, 500);
+}
+$totalRows = (int) $resultTotal->fetch_row()[0];
+$totalPages = max(1, (int) ceil($totalRows / $limit));
+$page = min($page, $totalPages);
 $offset = ($page - 1) * $limit;
 
-// Get the total number of rows for pagination
-$resultTotal = mysqli_query($db, "SELECT COUNT(*) FROM WORKLOAD");
-$totalRows = mysqli_fetch_row($resultTotal)[0];
-$totalPages = ceil($totalRows / $limit);
-
-// Fetch the column names dynamically
-$columnsResult = mysqli_query($db, "SHOW COLUMNS FROM WORKLOAD");
-$columns = [];
-while ($column = mysqli_fetch_assoc($columnsResult)) {
-    $columns[] = $column['Field']; // Collect all column names
+$result = $db->query('SELECT * FROM `' . DB_TABLE . '`' . $where . " ORDER BY srno DESC LIMIT $limit OFFSET $offset");
+if (!$result) {
+    dv_fail('Query failed: ' . $db->error, 500);
 }
 
-// Fetch the records for the current page
-$result = mysqli_query($db, "SELECT * FROM WORKLOAD ORDER BY srno DESC LIMIT $offset, $limit");
+// Column names come from the result set itself (no extra SHOW COLUMNS query).
+$columns = [];
+foreach ($result->fetch_fields() as $field) {
+    $columns[] = $field->name;
+}
 
 $data = [];
-if ($result->num_rows > 0) {
-    while ($array = mysqli_fetch_row($result)) {
-        $data[] = $array;
-    }
+while ($row = $result->fetch_row()) {
+    $data[] = $row;
 }
 
-// Return data as JSON with dynamic column names and pagination info
+// Numbers are real ints (not strings) so the front end can do arithmetic safely.
 echo json_encode([
-    'columns' => $columns,
-    'data' => $data,
-    'totalRows' => $totalRows,
-    'page' => $page,
-    'totalPages' => $totalPages
-]);
-?>
+    'columns'    => $columns,
+    'data'       => $data,
+    'totalRows'  => $totalRows,
+    'page'       => $page,
+    'limit'      => $limit,
+    'writerId'   => $writerId,
+    'totalPages' => $totalPages,
+], JSON_INVALID_UTF8_SUBSTITUTE);
