@@ -29,6 +29,7 @@
         </div>
     </div>
 
+    <div id="filter" class="filter" hidden></div>
     <div id="data-info">Loading...</div>
     <div id="status" class="status"></div>
 
@@ -50,6 +51,7 @@
     var PAGE_RANGE = 15;
     var REFRESH_MS = 5000;
     var currentPage = 1;
+    var writerId = new URLSearchParams(window.location.search).get('writer_id') || '';
     var timer = null;
     var requestId = 0;
 
@@ -83,7 +85,8 @@
         var myRequest = ++requestId;
         currentPage = page;
         var url = 'load-data.php?page=' + encodeURIComponent(page) +
-                  '&limit=' + encodeURIComponent(limitSelect.value);
+                  '&limit=' + encodeURIComponent(limitSelect.value) +
+                  (writerId ? '&writer_id=' + encodeURIComponent(writerId) : '');
 
         fetch(url, { cache: 'no-store' })
             .then(function (response) {
@@ -146,6 +149,15 @@
         }
         if (data.page < data.totalPages) { buttons.push(pageButton('Next', data.page + 1, false)); }
         pagination.replaceChildren.apply(pagination, buttons);
+    }
+
+    if (writerId) {
+        var filterBox = document.getElementById('filter');
+        var clear = document.createElement('a');
+        clear.href = 'index.php';
+        clear.textContent = 'Clear filter';
+        filterBox.append('Showing only data written by: ', cell('strong', writerId), ' ', clear);
+        filterBox.hidden = false;
     }
 
     pagination.addEventListener('click', function (event) {

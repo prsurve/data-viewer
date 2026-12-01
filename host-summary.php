@@ -38,6 +38,7 @@ function h($value)
 <body>
 <div class="container">
     <h2 class="title">Data Written Per Host</h2>
+    <p class="summary">Click a host or writer to view only its data.</p>
 
     <p class="summary">
         <?php echo count($rows); ?> writer(s), <?php echo number_format($grandTotal); ?> rows,
@@ -61,8 +62,8 @@ function h($value)
             <tbody>
             <?php foreach ($rows as $row) : ?>
                 <tr>
-                    <td><?php echo h($row['host']); ?></td>
-                    <td><?php echo h($row['writer_id']); ?></td>
+                    <td><a href="index.php?writer_id=<?php echo urlencode($row['writer_id']); ?>"><?php echo h($row['host']); ?></a></td>
+                    <td><a href="index.php?writer_id=<?php echo urlencode($row['writer_id']); ?>"><?php echo h($row['writer_id']); ?></a></td>
                     <td><?php echo number_format($row['total_rows']); ?></td>
                     <td><?php echo number_format($row['first_seq']); ?></td>
                     <td><?php echo number_format($row['last_seq']); ?></td>

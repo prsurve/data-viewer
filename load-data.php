@@ -11,7 +11,11 @@ $limit = max(1, min(500, $limit));
 $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['default' => 1]]);
 $page = max(1, $page);
 
-$resultTotal = $db->query('SELECT COUNT(*) FROM `' . DB_TABLE . '`');
+// Optional filter: only rows written by one writer (pod).
+$writerId = (isset($_GET['writer_id']) && is_string($_GET['writer_id'])) ? $_GET['writer_id'] : '';
+$where = $writerId === '' ? '' : " WHERE writer_id = '" . $db->real_escape_string($writerId) . "'";
+
+$resultTotal = $db->query('SELECT COUNT(*) FROM `' . DB_TABLE . '`' . $where);
 if (!$resultTotal) {
     dv_fail('Query failed: ' . $db->error, 500);
 }
@@ -20,7 +24,7 @@ $totalPages = max(1, (int) ceil($totalRows / $limit));
 $page = min($page, $totalPages);
 $offset = ($page - 1) * $limit;
 
-$result = $db->query('SELECT * FROM `' . DB_TABLE . "` ORDER BY srno DESC LIMIT $limit OFFSET $offset");
+$result = $db->query('SELECT * FROM `' . DB_TABLE . '`' . $where . " ORDER BY srno DESC LIMIT $limit OFFSET $offset");
 if (!$result) {
     dv_fail('Query failed: ' . $db->error, 500);
 }
@@ -43,5 +47,6 @@ echo json_encode([
     'totalRows'  => $totalRows,
     'page'       => $page,
     'limit'      => $limit,
+    'writerId'   => $writerId,
     'totalPages' => $totalPages,
 ], JSON_INVALID_UTF8_SUBSTITUTE);

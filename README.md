@@ -10,7 +10,7 @@ It is deployed with
 
 | Page | Purpose |
 | :--- | :--- |
-| `index.php` | Paginated table of the `WORKLOAD` table (newest first), optional 5s auto-refresh. |
+| `index.php` | Paginated table of the `WORKLOAD` table (newest first), optional 5s auto-refresh. `?writer_id=<id>` shows only that writer's rows (linked from the host summary). |
 | `host-summary.php` | Rows per writer/host, first/last sequence ID and missing sequence IDs (data-loss check after failover). |
 | `load-data.php` | JSON endpoint used by `index.php` (`?page=N&limit=N`, limit capped at 500). |
 

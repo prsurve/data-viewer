@@ -59,3 +59,8 @@ td.long { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 }
 .page-link:hover { background: #434190; }
 .page-link.active { background: #2b2d72; }
+
+.filter { margin-bottom: 8px; padding: 8px 12px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px; }
+.filter a { margin-left: 8px; font-weight: 600; }
+td a { color: #2563eb; text-decoration: none; }
+td a:hover { text-decoration: underline; }
