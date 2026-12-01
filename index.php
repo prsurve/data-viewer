@@ -66,10 +66,16 @@
         status.className = 'status' + (isError ? ' error' : '');
     }
 
-    function cell(tag, text, className) {
+    var MAX_CELL_CHARS = 24;
+
+    function cell(tag, text) {
         var el = document.createElement(tag);
-        el.textContent = text === null ? '' : text; // textContent: DB values are never parsed as HTML
-        if (className) { el.className = className; }
+        var value = text === null ? '' : String(text);
+        el.textContent = value; // textContent: DB values are never parsed as HTML
+        if (tag === 'td' && value.length > MAX_CELL_CHARS) {
+            el.className = 'long';
+            el.title = value;
+        }
         return el;
     }
 
@@ -107,7 +113,7 @@
 
         var rows = data.data.map(function (row) {
             var tr = document.createElement('tr');
-            row.forEach(function (value) { tr.appendChild(cell('td', value, 'long')); });
+            row.forEach(function (value) { tr.appendChild(cell('td', value)); });
             return tr;
         });
         tbody.replaceChildren.apply(tbody, rows);
