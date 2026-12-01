@@ -1,15 +1,31 @@
 <?php
-include 'config.php'; // $dbHost, $dbUser, $dbPass, $dbName
+include 'config.php';
 
-// Run query
-$sql = "SELECT host, COUNT(*) AS total_rows FROM WORKLOAD GROUP BY host ORDER BY total_rows DESC";
-$result = mysqli_query($db, $sql);
-
-// Check for query errors
+// Per writer: rows stored, sequence range and missing sequence IDs. Writers
+// number records consecutively, so (last_seq - first_seq + 1 - total_rows) > 0
+// means rows are missing, i.e. data loss across a failover/relocate.
+$sql = 'SELECT host, writer_id, COUNT(*) AS total_rows, '
+     . 'MIN(seq_id) AS first_seq, MAX(seq_id) AS last_seq '
+     . 'FROM `' . DB_TABLE . '` GROUP BY writer_id, host ORDER BY total_rows DESC';
+$result = $db->query($sql);
 if (!$result) {
-    die("Query error: " . mysqli_error($conn));
+    dv_fail('Query failed: ' . $db->error, 500);
 }
 
+$rows = [];
+$grandTotal = 0;
+$grandMissing = 0;
+while ($row = $result->fetch_assoc()) {
+    $row['missing'] = max(0, (int) $row['last_seq'] - (int) $row['first_seq'] + 1 - (int) $row['total_rows']);
+    $grandTotal += (int) $row['total_rows'];
+    $grandMissing += $row['missing'];
+    $rows[] = $row;
+}
+
+function h($value)
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -17,46 +33,50 @@ if (!$result) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Host Summary</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="style.css">
 </head>
-<body class="bg-gray-100 font-sans">
+<body>
+<div class="container">
+    <h2 class="title">Data Written Per Host</h2>
 
-<div class="container mx-auto py-6 px-4">
+    <p class="summary">
+        <?php echo count($rows); ?> writer(s), <?php echo number_format($grandTotal); ?> rows,
+        <span class="<?php echo $grandMissing ? 'bad' : 'ok'; ?>">
+            <?php echo number_format($grandMissing); ?> missing sequence ID(s)
+        </span>
+    </p>
 
-    <!-- Page Title -->
-    <h2 class="text-2xl font-bold text-center text-gray-800 mb-6">
-        📊 Data Written Per Host
-    </h2>
-
-    <!-- Table -->
-    <div class="overflow-x-auto shadow-lg rounded-lg bg-white">
-        <table class="min-w-full border-collapse">
+    <div class="table-wrap">
+        <table>
             <thead>
-                <tr class="bg-gradient-to-r from-purple-500 to-indigo-500 text-white">
-                    <th class="p-3 text-left">Host</th>
-                    <th class="p-3 text-left">Total Rows</th>
+                <tr>
+                    <th>Host</th>
+                    <th>Writer ID</th>
+                    <th>Total Rows</th>
+                    <th>First Seq</th>
+                    <th>Last Seq</th>
+                    <th>Missing</th>
                 </tr>
             </thead>
             <tbody>
-                <?php while ($row = mysqli_fetch_assoc($result)) : ?>
-                    <tr class="border-b hover:bg-gray-50">
-                        <td class="p-3 text-gray-900"><?php echo htmlspecialchars($row['host']); ?></td>
-                        <td class="p-3 text-gray-900 font-semibold"><?php echo number_format($row['total_rows']); ?></td>
-                    </tr>
-                <?php endwhile; ?>
+            <?php foreach ($rows as $row) : ?>
+                <tr>
+                    <td><?php echo h($row['host']); ?></td>
+                    <td><?php echo h($row['writer_id']); ?></td>
+                    <td><?php echo number_format($row['total_rows']); ?></td>
+                    <td><?php echo number_format($row['first_seq']); ?></td>
+                    <td><?php echo number_format($row['last_seq']); ?></td>
+                    <td class="<?php echo $row['missing'] ? 'bad' : 'ok'; ?>"><?php echo number_format($row['missing']); ?></td>
+                </tr>
+            <?php endforeach; ?>
             </tbody>
         </table>
     </div>
 
-    <!-- Link to go back -->
-    <div class="text-center mt-6">
-        <a href="index.php" 
-           class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-200">
-            ⬅ Back to Main Page
-        </a>
+    <div class="nav">
+        <a class="btn btn-secondary" href="index.php">Back to Main Page</a>
+        <a class="btn" href="host-summary.php">Refresh</a>
     </div>
-
 </div>
-
 </body>
 </html>

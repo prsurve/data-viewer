@@ -4,205 +4,162 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Data Viewer</title>
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        .loading-spinner {
-            width: 40px;
-            height: 40px;
-            border: 5px solid #f3f3f3;
-            border-top: 5px solid #3498db;
-            border-radius: 50%;
-            animation: spin 2s linear infinite;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        /* Pagination and Info Styling */
-        .pagination-container {
-            display: flex;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            align-items: center;
-        }
-
-        .pagination-info {
-            flex: 1;
-            text-align: left;
-            padding: 0.5rem;
-            font-size: 0.875rem; /* ✅ removed stray "re" */
-        }
-
-        .pagination-controls {
-            display: flex;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-
-        .page-link {
-            padding: 0.5rem 1rem;
-            background-color: #4c51bf;
-            color: white;
-            border-radius: 0.375rem;
-            text-decoration: none;
-        }
-
-        .page-link:hover {
-            background-color: #434190;
-        }
-
-        .page-link.active {
-            background-color: #2b2d72;
-        }
-    </style>
+    <link rel="stylesheet" href="style.css">
 </head>
-<body class="bg-gray-100 font-sans">
+<body>
+<div class="container">
 
-<div class="container mx-auto py-6 px-4">
-
-    <!-- ✅ Button for Host Summary at the Top -->
-    <div class="flex justify-center mb-4">
-        <a href="host-summary.php" 
-           class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-200">
-            📊 View Data Written Per Host
-        </a>
+    <div class="nav">
+        <a class="btn" href="host-summary.php">View Data Written Per Host</a>
     </div>
 
-    <!-- Dropdown for Record Limit -->
-    <div class="flex justify-end mb-4">
-        <label for="limit" class="mr-2 text-sm font-semibold text-gray-700">Records per Page:</label>
-        <select id="limit" name="limit" class="border border-gray-300 rounded-lg p-2 text-gray-700">
-            <option value="25" selected>25</option>
-            <option value="50">50</option>
-            <option value="250">250</option>
-            <option value="500">500</option>
-        </select>
+    <div class="toolbar">
+        <div>
+            <input type="checkbox" id="auto-refresh">
+            <label for="auto-refresh">Auto-refresh (5s)</label>
+        </div>
+        <div>
+            <label for="limit">Records per Page:</label>
+            <select id="limit">
+                <option value="25" selected>25</option>
+                <option value="50">50</option>
+                <option value="250">250</option>
+                <option value="500">500</option>
+            </select>
+        </div>
     </div>
 
-    <!-- Showing X to Y of Z entries -->
-    <div id="data-info" class="text-sm text-gray-700 mb-4 pagination-info">
-        Showing 1 to 10 of 100 entries
-    </div>
+    <div id="data-info">Loading...</div>
+    <div id="status" class="status"></div>
 
-    <!-- Loading Spinner -->
-    <div id="loading-spinner" class="flex justify-center items-center mb-4" style="display: none;">
-        <div class="loading-spinner"></div>
-    </div>
-
-    <!-- Data Table -->
-    <div class="overflow-x-auto">
-        <table class="min-w-full bg-white border border-gray-200 text-sm" id="data-table">
-            <thead>
-                <tr class="bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-left font-semibold">
-                    <!-- Table headers will be dynamically populated -->
-                </tr>
-            </thead>
-            <tbody>
-                <!-- Data will be populated via AJAX -->
-            </tbody>
+    <div class="table-wrap">
+        <table id="data-table">
+            <thead></thead>
+            <tbody></tbody>
         </table>
     </div>
 
-    <!-- Pagination Controls -->
-    <div id="pagination-controls" class="pagination-container mt-4">
-        <!-- Pagination will be populated via AJAX -->
-    </div>
+    <div id="pagination-controls" class="pagination"></div>
 
 </div>
 
 <script>
-$(document).ready(function() {
-    function loadData(page, limit) {
-        $('#loading-spinner').show();
-        $.ajax({
-            url: 'load-data.php',
-            type: 'GET',
-            data: { page: page, limit: limit },
-            success: function(response) {
-                let data = JSON.parse(response);
-                updateTable(data);
-            },
-            error: function() {
-                alert("An error occurred while loading the data.");
-            },
-            complete: function() {
-                $('#loading-spinner').hide();
-            }
-        });
+(function () {
+    'use strict';
+
+    var PAGE_RANGE = 15;
+    var REFRESH_MS = 5000;
+    var currentPage = 1;
+    var timer = null;
+    var requestId = 0;
+
+    var limitSelect = document.getElementById('limit');
+    var autoRefresh = document.getElementById('auto-refresh');
+    var thead = document.querySelector('#data-table thead');
+    var tbody = document.querySelector('#data-table tbody');
+    var info = document.getElementById('data-info');
+    var status = document.getElementById('status');
+    var pagination = document.getElementById('pagination-controls');
+
+    function setStatus(text, isError) {
+        status.textContent = text;
+        status.className = 'status' + (isError ? ' error' : '');
     }
 
-    function updateTable(data) {
-        let tableHead = $('#data-table thead');
-        let tableBody = $('#data-table tbody');
-        let paginationControls = $('#pagination-controls');
-        let dataInfo = $('#data-info');
+    function cell(tag, text, className) {
+        var el = document.createElement(tag);
+        el.textContent = text === null ? '' : text; // textContent: DB values are never parsed as HTML
+        if (className) { el.className = className; }
+        return el;
+    }
 
-        tableHead.empty();
-        tableBody.empty();
+    function loadData(page) {
+        var myRequest = ++requestId;
+        currentPage = page;
+        var url = 'load-data.php?page=' + encodeURIComponent(page) +
+                  '&limit=' + encodeURIComponent(limitSelect.value);
 
-        let headerRow = '<tr class="bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-left font-semibold">';
-        data.columns.forEach(function(column) {
-            headerRow += '<th class="p-3">' + column + '</th>';
-        });
-        headerRow += '</tr>';
-        tableHead.append(headerRow);
-
-        data.data.forEach(function(row) {
-            let rowHtml = '<tr>';
-            row.forEach(function(cell) {
-                rowHtml += '<td class="p-3 text-gray-900">' + cell + '</td>';
+        fetch(url, { cache: 'no-store' })
+            .then(function (response) {
+                return response.json().then(function (body) {
+                    if (!response.ok) { throw new Error(body.error || ('HTTP ' + response.status)); }
+                    return body;
+                });
+            })
+            .then(function (data) {
+                if (myRequest !== requestId) { return; } // a newer request superseded this one
+                render(data);
+                setStatus('Last updated ' + new Date().toLocaleTimeString(), false);
+            })
+            .catch(function (err) {
+                if (myRequest !== requestId) { return; }
+                // Keep the last good data on screen; during failover this is expected.
+                setStatus('Failed to load data: ' + err.message, true);
             });
-            rowHtml += '</tr>';
-            tableBody.append(rowHtml);
-        });
-
-        let start = (data.page - 1) * data.limit + 1;
-        let end = Math.min(data.page * data.limit, data.totalRows);
-
-        if (!data.limit) {
-            data.limit = 10;
-            start = 1;
-            end = Math.min(data.limit, data.totalRows);
-        }
-
-        dataInfo.text('Showing ' + start + ' to ' + end + ' of ' + data.totalRows + ' entries');
-
-        let paginationHtml = '';
-        let pageRange = 15;
-        let startPage = Math.max(1, data.page - Math.floor(pageRange / 2));
-        let endPage = Math.min(data.totalPages, startPage + pageRange - 1);
-
-        if (data.page > 1) {
-            paginationHtml += '<a href="javascript:void(0);" class="page-link" data-page="' + (data.page - 1) + '">Previous</a>';
-        }
-
-        for (let i = startPage; i <= endPage; i++) {
-            paginationHtml += '<a href="javascript:void(0);" class="page-link ' + (i === data.page ? 'active' : '') + '" data-page="' + i + '">' + i + '</a>';
-        }
-
-        if (data.page < data.totalPages) {
-            paginationHtml += '<a href="javascript:void(0);" class="page-link" data-page="' + (data.page + 1) + '">Next</a>';
-        }
-
-        paginationControls.html(paginationHtml);
     }
 
-    $(document).on('click', '.page-link', function() {
-        var page = $(this).data('page');
-        var limit = $('#limit').val();
-        loadData(page, limit);
+    function render(data) {
+        currentPage = data.page;
+
+        var headRow = document.createElement('tr');
+        data.columns.forEach(function (name) { headRow.appendChild(cell('th', name)); });
+        thead.replaceChildren(headRow);
+
+        var rows = data.data.map(function (row) {
+            var tr = document.createElement('tr');
+            row.forEach(function (value) { tr.appendChild(cell('td', value, 'long')); });
+            return tr;
+        });
+        tbody.replaceChildren.apply(tbody, rows);
+
+        var start = data.totalRows === 0 ? 0 : (data.page - 1) * data.limit + 1;
+        var end = Math.min(data.page * data.limit, data.totalRows);
+        info.textContent = 'Showing ' + start + ' to ' + end + ' of ' + data.totalRows + ' entries';
+
+        renderPagination(data);
+    }
+
+    function pageButton(label, page, active) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'page-link' + (active ? ' active' : '');
+        btn.textContent = label;
+        btn.setAttribute('data-page', page);
+        return btn;
+    }
+
+    function renderPagination(data) {
+        var startPage = Math.max(1, data.page - Math.floor(PAGE_RANGE / 2));
+        var endPage = Math.min(data.totalPages, startPage + PAGE_RANGE - 1);
+        startPage = Math.max(1, endPage - PAGE_RANGE + 1);
+
+        var buttons = [];
+        if (data.page > 1) { buttons.push(pageButton('Previous', data.page - 1, false)); }
+        for (var i = startPage; i <= endPage; i++) {
+            buttons.push(pageButton(String(i), i, i === data.page));
+        }
+        if (data.page < data.totalPages) { buttons.push(pageButton('Next', data.page + 1, false)); }
+        pagination.replaceChildren.apply(pagination, buttons);
+    }
+
+    pagination.addEventListener('click', function (event) {
+        var target = event.target.closest('.page-link');
+        if (target) { loadData(parseInt(target.getAttribute('data-page'), 10)); }
     });
 
-    $('#limit').change(function() {
-        var limit = $(this).val();
-        loadData(1, limit);
+    limitSelect.addEventListener('change', function () { loadData(1); });
+
+    autoRefresh.addEventListener('change', function () {
+        if (autoRefresh.checked) {
+            timer = setInterval(function () { loadData(currentPage); }, REFRESH_MS);
+        } else {
+            clearInterval(timer);
+            timer = null;
+        }
     });
 
-    loadData(1, 25);
-});
+    loadData(1);
+})();
 </script>
 </body>
 </html>
